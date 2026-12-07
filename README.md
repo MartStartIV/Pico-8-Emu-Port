@@ -8,10 +8,9 @@
 
   <!-- Badges / Insignias -->
   <p>
-    <img src="https://shields.io" alt="Version 1.01" />
-    <img src="https://shields.io" alt="PICO-8" />
-    <img src="https://shields.io" alt="TreeFrogUI" />
-    <img src="https://shields.io" alt="License GPL-3.0" />
+    <img src="[https://shields.io](https://github.com/MartStartIV/Applications-for-PICO-8)" alt="PICO-8 APPS" />
+    <img src="[https://shields.io](https://github.com/tzubertowski/TreeFrogUI)" alt="TreeFrogUI" />
+    <img src="[https://shields.io](https://github.com/MartStartIV/Pico-8-Emu-Port/blob/main/LICENSE)" alt="License GPL-3.0" />
   </p>
 
   <p>
