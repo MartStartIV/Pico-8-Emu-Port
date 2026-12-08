@@ -153,6 +153,3 @@
   <sub>Developed & tested for the PICO-8 & TreeFrogUI Handheld Ecosystem • Licensed under GPL-3.0</sub>
 </div>
 
-> [!IMPORTANT]
-> **📦 Source Code Availability:** The C/C++ source code for this port (developed by Jose Silva) is currently being organized for public release and will be uploaded to this repository or linked directly as soon as possible in compliance with the GPL-3.0 license.
-
