@@ -30,7 +30,8 @@ int32_t p8_cdata[CDATA_SLOTS];
 int p8_cdata_loaded = 0;
 int p8_cdata_dirty = 0;
 int p8_cdata_max_slot = 64;
-int p8_smooth_filter = 0;
+int p8_smooth_filter = 1;
+int p8_aspect_1_1 = 0;
 char p8_cdata_path[256] = {0};
 
 static int fb_fd = -1;
@@ -108,6 +109,34 @@ static void init_palette_lut(void) {
     init_sharp_taps(sb_y, 480, 128);
 }
 
+void p8_hw_set_aspect(int is_1_1) {
+    p8_aspect_1_1 = is_1_1 ? 1 : 0;
+    if (fb_mem && finfo.smem_len != 0) memset(fb_mem, 0, finfo.smem_len);
+    for (int i = 0; i != 640; i++) {
+        if (p8_aspect_1_1) {
+            if (i - 80 == -1 || (i & ~0x7FF) != 0) {}
+            if (i / 80 == 0 || i / 80 >= 7) {
+                map_x640[i] = -1;
+                sb_x[i].i0 = 0; sb_x[i].i1 = 0; sb_x[i].w = 0;
+            } else {
+                int rel = i - 80;
+                map_x640[i] = (rel * 128) / 480;
+                float pos = ((rel + 0.5f) * 128.0f / 480.0f) - 0.5f;
+                if (pos < 0.0f) pos = 0.0f;
+                if (pos > 127.0f) pos = 127.0f;
+                int i0 = (int)pos;
+                int i1 = (i0 + 1 < 128) ? (i0 + 1) : 127;
+                sb_x[i].i0 = (uint8_t)i0;
+                sb_x[i].i1 = (uint8_t)i1;
+                sb_x[i].w = (uint8_t)((pos - (float)i0) * 255.0f);
+            }
+        } else {
+            map_x640[i] = (i * 128) / 640;
+        }
+    }
+    if (!p8_aspect_1_1) init_sharp_taps(sb_x, 640, 128);
+}
+
 int p8_hw_init(void) {
     init_palette_lut();
     memset(p8_mem, 0, sizeof(p8_mem));
@@ -162,6 +191,8 @@ void p8_hw_close(void) {
     if (joy_ptr) shmdt((const void *)joy_ptr);
 }
 
+static uint16_t frame_out[640 * 480];
+
 void p8_hw_flip(void) {
     if (!fb_mem) return;
     uint16_t scr_pal16[16];
@@ -174,9 +205,17 @@ void p8_hw_flip(void) {
     int max_y = (int)vinfo.yres < SCR_H ? (int)vinfo.yres : SCR_H;
     int max_x = (int)vinfo.xres < SCR_W ? (int)vinfo.xres : SCR_W;
     int bpp = vinfo.bits_per_pixel;
-    size_t row_bytes = (size_t)max_x * (bpp >> 3);
+    size_t row_bytes = (size_t)max_x * 2;
+    uint8_t *real_fb = fb_mem;
+    int real_stride = finfo.line_length;
+    int real_yoff = vinfo.yoffset;
+    if (bpp == 16 && max_x <= 640 && max_y <= 480) {
+        fb_mem = (uint8_t *)frame_out;
+        finfo.line_length = 640 * 2;
+        vinfo.yoffset = 0;
+    }
 
-    if (p8_smooth_filter && bpp == 16) {
+    if (p8_smooth_filter >= 1 && bpp == 16) {
         uint16_t vram16[128 * 128];
         for (int py = 0; py < 128; py++) {
             const uint8_t *vr = &p8_mem[ADDR_SCREEN + py * 64];
@@ -201,11 +240,13 @@ void p8_hw_flip(void) {
             uint16_t *dst16 = (uint16_t *)row_ptr;
             if (ty.w == 0) {
                 for (int x = 0; x < max_x; x++) {
+                    if (p8_aspect_1_1 && map_x640[x] == -1) { dst16[x] = 0; continue; }
                     SharpTap tx = sb_x[x];
                     dst16[x] = (tx.w == 0) ? r0[tx.i0] : blend565(r0[tx.i0], r0[tx.i1], tx.w);
                 }
             } else {
                 for (int x = 0; x < max_x; x++) {
+                    if (p8_aspect_1_1 && map_x640[x] == -1) { dst16[x] = 0; continue; }
                     SharpTap tx = sb_x[x];
                     uint16_t top = (tx.w == 0) ? r0[tx.i0] : blend565(r0[tx.i0], r0[tx.i1], tx.w);
                     uint16_t bot = (tx.w == 0) ? r1[tx.i0] : blend565(r1[tx.i0], r1[tx.i1], tx.w);
@@ -214,6 +255,56 @@ void p8_hw_flip(void) {
             }
             prev_y0 = ty.i0; prev_y1 = ty.i1; prev_wy = ty.w; prev_row = row_ptr;
         }
+        if (p8_smooth_filter >= 1) {
+            /* Filtro AA doble potencia (2 pasadas completas de radio 3px en 640x480 sobre frame_out) */
+            static uint16_t tmp_aa[640 * 480];
+            for (int pass = 0; pass < 2; pass++) {
+                for (int y = 0; y < max_y; y++) {
+                    const uint16_t *src = &frame_out[y * 640];
+                    uint16_t *dst = &tmp_aa[y * 640];
+                    for (int x = 0; x < max_x; x++) {
+                        int xl = (x - 3 >= 0) ? (x - 3) : 0;
+                        int xr = (x + 3 < max_x) ? (x + 3) : (max_x - 1);
+                        uint16_t c = src[x];
+                        uint16_t l = src[xl];
+                        uint16_t r = src[xr];
+                        if (c != l || c != r) {
+                            uint16_t avg = blend565(l, r, 128);
+                            dst[x] = blend565(c, avg, 235);
+                        } else {
+                            dst[x] = c;
+                        }
+                    }
+                }
+                for (int y = 0; y < max_y; y++) {
+                    int yu = (y - 3 >= 0) ? (y - 3) : 0;
+                    int yd = (y + 3 < max_y) ? (y + 3) : (max_y - 1);
+                    const uint16_t *cu = &tmp_aa[yu * 640];
+                    const uint16_t *cc = &tmp_aa[y * 640];
+                    const uint16_t *cd = &tmp_aa[yd * 640];
+                    uint16_t *dst = &frame_out[y * 640];
+                    for (int x = 0; x < max_x; x++) {
+                        uint16_t c = cc[x];
+                        uint16_t u = cu[x];
+                        uint16_t d = cd[x];
+                        if (c != u || c != d) {
+                            uint16_t avg = blend565(u, d, 128);
+                            dst[x] = blend565(c, avg, 235);
+                        } else {
+                            dst[x] = c;
+                        }
+                    }
+                }
+            }
+        }
+    if (fb_mem == (uint8_t *)frame_out) {
+        fb_mem = real_fb;
+        finfo.line_length = real_stride;
+        vinfo.yoffset = real_yoff;
+        for (int y = 0; y < max_y; y++) {
+            memcpy(real_fb + (y + real_yoff) * real_stride, &frame_out[y * 640], row_bytes);
+        }
+    }
         return;
     }
 
@@ -226,7 +317,7 @@ void p8_hw_flip(void) {
         const uint8_t *vram_row = &p8_mem[ADDR_SCREEN + py * 64];
         if (bpp == 16) {
             uint16_t *dst16 = (uint16_t *)row_ptr;
-            if (max_x == 640) {
+            if (max_x == 640 && !p8_aspect_1_1) {
                 for (int bx = 0; bx < 64; bx++) {
                     uint8_t byte = vram_row[bx];
                     uint16_t c0 = scr_pal16[byte & 0x0F], c1 = scr_pal16[byte >> 4];
@@ -236,7 +327,7 @@ void p8_hw_flip(void) {
                 }
             } else {
                 for (int x = 0; x < max_x; x++) {
-                    int px = map_x640[x];
+                    int px = map_x640[x]; if (px == -1) { dst16[x] = 0; continue; }
                     uint8_t byte = vram_row[px >> 1];
                     dst16[x] = scr_pal16[(px & 1) ? (byte >> 4) : (byte & 0x0F)];
                 }
@@ -252,6 +343,14 @@ void p8_hw_flip(void) {
             }
         }
         prev_py = py; prev_row_ptr = row_ptr;
+    }
+    if (fb_mem == (uint8_t *)frame_out) {
+        fb_mem = real_fb;
+        finfo.line_length = real_stride;
+        vinfo.yoffset = real_yoff;
+        for (int y = 0; y < max_y; y++) {
+            memcpy(real_fb + (y + real_yoff) * real_stride, &frame_out[y * 640], row_bytes);
+        }
     }
 }
 

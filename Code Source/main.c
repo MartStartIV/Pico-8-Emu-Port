@@ -11,9 +11,31 @@
 #include "p8_audio.h"
 
 #define MAX_CARTS 256
+#define CFG_FILE  "/mnt/sdcard/picoarch/Pico_emu/emu_cfg.txt"
 
 static char cart_names[MAX_CARTS][128];
 static int cart_count = 0;
+static int emu_lang = 0; // 0 = Espanol, 1 = English
+
+static void load_emu_cfg(void) {
+    FILE *f = fopen(CFG_FILE, "r");
+    if (!f) return;
+    int l = 0, flt = 0;
+    if (fscanf(f, "%d %d", &l, &flt) == 2) {
+        emu_lang = (l == 1) ? 1 : 0;
+        p8_smooth_filter = (flt == 1) ? 1 : 0;
+    }
+    fclose(f);
+}
+
+static void save_emu_cfg(void) {
+    mkdir("/mnt/sdcard/picoarch", 0755);
+    mkdir(CDATA_DIR, 0755);
+    FILE *f = fopen(CFG_FILE, "w");
+    if (!f) return;
+    fprintf(f, "%d %d\n", emu_lang, p8_smooth_filter ? 1 : 0);
+    fclose(f);
+}
 
 static int cmp_cart_names(const void *a, const void *b) {
     return strcasecmp((const char *)a, (const char *)b);
@@ -43,46 +65,80 @@ static void scan_carts(void) {
 
 static int run_pause_menu(void) {
     p8_cdata_flush();
+    extern int p8_aspect_1_1; extern void p8_hw_set_aspect(int is_1_1);
     int sel = 0;
     char filter_opt[32];
-    const char *opts[5] = {
-        "CONTINUAR",
-        filter_opt,
-        "REINICIAR CARTUCHO",
-        "SELECTOR CARTUCHOS",
-        "SALIR AL MENU"
-    };
+    char aspect_opt[32];
+    char lang_opt[32];
+    const char *opts[7];
 
     while (1) {
-        snprintf(filter_opt, sizeof(filter_opt), "FILTRO: %s", p8_smooth_filter ? "NITIDO" : "OFF");
+        const char *flbl = p8_smooth_filter ? "AA" : "OFF";
+        if (emu_lang == 0) {
+            snprintf(filter_opt, sizeof(filter_opt), "FILTRO: %s", flbl);
+            snprintf(aspect_opt, sizeof(aspect_opt), "ASPECTO: %s", p8_aspect_1_1 ? "ORIGINAL" : "COMPLETO");
+            snprintf(lang_opt, sizeof(lang_opt), "IDIOMA: ESP");
+            opts[0] = "CONTINUAR";
+            opts[1] = filter_opt;
+            opts[2] = aspect_opt;
+            opts[3] = lang_opt;
+            opts[4] = "REINICIAR CARTUCHO";
+            opts[5] = "SELECTOR CARTUCHOS";
+            opts[6] = "SALIR AL MENU";
+        } else {
+            snprintf(filter_opt, sizeof(filter_opt), "FILTER: %s", flbl);
+            snprintf(aspect_opt, sizeof(aspect_opt), "ASPECT: %s", p8_aspect_1_1 ? "ORIGINAL" : "FULL 4:3");
+            snprintf(lang_opt, sizeof(lang_opt), "LANGUAGE: ENG");
+            opts[0] = "CONTINUE";
+            opts[1] = filter_opt;
+            opts[2] = aspect_opt;
+            opts[3] = lang_opt;
+            opts[4] = "RESTART CART";
+            opts[5] = "CART BROWSER";
+            opts[6] = "EXIT TO MENU";
+        }
+
         p8_hw_poll_input();
-        if (p8_btnp(P8_UP))   sel = (sel + 4) % 5;
-        if (p8_btnp(P8_DOWN)) sel = (sel + 1) % 5;
-        if (p8_btnp(P8_X))    return 0;
+        if (p8_btnp(P8_UP))   sel = (sel + 6) % 7;
+        if (p8_btnp(P8_DOWN)) sel = (sel + 1) % 7;
+
+        if (p8_btnp(P8_X) || p8_btnp(P8_PAUSE)) {
+            save_emu_cfg();
+            return 0;
+        }
 
         if (sel == 1 && (p8_btnp(P8_O) || p8_btnp(P8_LEFT) || p8_btnp(P8_RIGHT))) {
             p8_smooth_filter = !p8_smooth_filter;
+            save_emu_cfg();
+        } else if (sel == 2 && (p8_btnp(P8_O) || p8_btnp(P8_LEFT) || p8_btnp(P8_RIGHT))) {
+            p8_hw_set_aspect(!p8_aspect_1_1);
+            save_emu_cfg();
+        } else if (sel == 3 && (p8_btnp(P8_O) || p8_btnp(P8_LEFT) || p8_btnp(P8_RIGHT))) {
+            emu_lang = !emu_lang;
+            save_emu_cfg();
         } else if (p8_btnp(P8_O)) {
+            save_emu_cfg();
             if (sel == 0) return 0;
-            if (sel == 2) return 1;
-            if (sel == 3) return 2;
-            if (sel == 4) return 3;
+            if (sel == 4) return 1;
+            if (sel == 5) return 2;
+            if (sel == 6) return 3;
         }
 
-        p8_rectfill(14, 30, 113, 99, 1);
-        p8_rect(14, 30, 113, 99, 7);
-        p8_print("PAUSA PICO-8", 38, 33, 10, 1);
+        p8_rectfill(12, 24, 115, 105, 1);
+        p8_rect(12, 24, 115, 105, 7);
+        p8_print(emu_lang == 0 ? "PAUSA PICO-8" : "PICO-8 PAUSE", 38, 28, 10, 1);
+
         char abuf[40];
         extern int p8_save_status;
         snprintf(abuf, sizeof(abuf), "SAV:%s D0:%x",
             p8_save_status==2?"LOAD":(p8_save_status==1?"NEW":(p8_save_status==0?"OFF":"ERR")),
             (unsigned int)p8_cdata[0]);
-        p8_print(abuf, 20, 41, p8_audio_ok ? 11 : 8, 1);
+        p8_print(abuf, 18, 36, p8_audio_ok ? 11 : 8, 1);
 
-        for (int i = 0; i < 5; i++) {
-            int y = 50 + i * 9;
-            if (i == sel) p8_rectfill(18, y - 1, 109, y + 6, 8);
-            p8_print(opts[i], 22, y, i == sel ? 7 : 6, 1);
+        for (int i = 0; i < 7; i++) {
+            int y = 46 + i * 9;
+            if (i == sel) p8_rectfill(16, y - 1, 111, y + 6, 8);
+            p8_print(opts[i], 20, y, i == sel ? 7 : 6, 1);
         }
         p8_hw_flip();
         usleep(16000);
@@ -97,6 +153,11 @@ static int run_cart_browser(void) {
         if (warmup > 0) { warmup--; p8_hw_flip(); usleep(16000); continue; }
         if (p8_btnp(P8_PAUSE)) return -1;
 
+        if (p8_btnp(P8_LEFT) || p8_btnp(P8_RIGHT)) {
+            emu_lang = !emu_lang;
+            save_emu_cfg();
+        }
+
         if (cart_count > 0) {
             if (p8_btnp(P8_UP))   sel = (sel + cart_count - 1) % cart_count;
             if (p8_btnp(P8_DOWN)) sel = (sel + 1) % cart_count;
@@ -108,10 +169,11 @@ static int run_cart_browser(void) {
         p8_gfx_reset();
         p8_cls(1);
         p8_rectfill(0, 0, 127, 15, 2);
-        p8_print("PICO-8 EMULATOR", 28, 5, 7, 1);
+        p8_print("PICO-8 EMULATOR", 20, 5, 7, 1);
+        p8_print(emu_lang == 0 ? "[ESP]" : "[ENG]", 104, 5, 10, 1);
 
         if (cart_count == 0) {
-            p8_print("SIN CARTUCHOS .P8 EN:", 16, 48, 8, 1);
+            p8_print(emu_lang == 0 ? "SIN CARTUCHOS .P8 EN:" : "NO .P8 CARTS FOUND IN:", 16, 48, 8, 1);
             p8_print("/SDCARD/ROMS/PICO8/", 20, 58, 7, 1);
         } else {
             for (int i = scroll; i < cart_count && i < scroll + 11; i++) {
@@ -125,8 +187,8 @@ static int run_cart_browser(void) {
         }
 
         p8_rectfill(0, 114, 127, 127, 0);
-        p8_print("/SDCARD/ROMS/PICO8/*.P8", 6, 116, 13, 1);
-        p8_print("[A] JUGAR   [SEL] SALIR", 6, 122, 10, 1);
+        p8_print(emu_lang == 0 ? "<> IDIOMA: ESP" : "<> LANG: ENG", 6, 116, 13, 1);
+        p8_print(emu_lang == 0 ? "[A] JUGAR   [SEL] SALIR" : "[A] PLAY    [SEL] EXIT", 6, 122, 10, 1);
 
         p8_hw_flip();
         usleep(16000);
@@ -154,6 +216,7 @@ static void run_p8_hook_sh(const char *cart_path) {
 
 int main(int argc, char **argv) {
     if (p8_hw_init() != 0) return 1;
+    load_emu_cfg();
     p8_audio_init();
     p8_gfx_reset();
 
@@ -176,7 +239,7 @@ int main(int argc, char **argv) {
         p8_music_play(-1, 0, 0);
         p8_sfx_play(-1, -1, 0, 0);
         p8_cls(1);
-        p8_print("CARGANDO CARTUCHO...", 22, 58, 7, 1);
+        p8_print(emu_lang == 0 ? "CARGANDO CARTUCHO..." : "LOADING CARTRIDGE...", 22, 58, 7, 1);
         p8_hw_flip();
 
         run_p8_hook_sh(active_cart_path);
@@ -185,7 +248,7 @@ int main(int argc, char **argv) {
             FILE *fe = fopen("/mnt/sdcard/picoarch/Pico_emu/last_lua_err.txt", "w");
             if (fe) { fprintf(fe, "%s\n", err); fclose(fe); }
             p8_cls(8);
-            p8_print("ERR LOAD:", 4, 8, 7, 1);
+            p8_print(emu_lang == 0 ? "ERR CARGA:" : "ERR LOAD:", 4, 8, 7, 1);
             int ey = 20;
             for (int off = 0; err[off] && ey < 118; off += 30, ey += 8) {
                 char line[34]; strncpy(line, err + off, 30); line[30] = 0;
@@ -197,7 +260,12 @@ int main(int argc, char **argv) {
             continue;
         }
 
-        if (p8_has_hook("_init")) { p8_cls(4); p8_print("EJECUTANDO _INIT...", 10, 58, 7, 1); p8_hw_flip(); p8_call_hook("_init"); }
+        if (p8_has_hook("_init")) {
+            p8_cls(4);
+            p8_print(emu_lang == 0 ? "EJECUTANDO _INIT..." : "RUNNING _INIT...", 10, 58, 7, 1);
+            p8_hw_flip();
+            p8_call_hook("_init");
+        }
         if (p8_pending_cart[0] != '\0') {
             p8_cdata_flush();
             strncpy(active_cart_path, p8_pending_cart, 255);
@@ -231,7 +299,9 @@ int main(int argc, char **argv) {
             }
 
             if (p8_has_hook("_draw")) p8_call_hook("_draw");
-            else { p8_cls(1); p8_print("CART LOAD INFO:", 6, 40, 10, 1); {
+            else {
+                p8_cls(1);
+                p8_print("CART LOAD INFO:", 6, 40, 10, 1);
                 const char *err = p8_get_error();
                 FILE *fe = fopen("/mnt/sdcard/picoarch/Pico_emu/last_lua_err.txt", "w");
                 if (fe) { fprintf(fe, "%s\n", err); fclose(fe); }
@@ -240,7 +310,8 @@ int main(int argc, char **argv) {
                     char line[32]; strncpy(line, err + off, 28); line[28] = 0;
                     p8_print(line, 4, ey, 7, 1);
                 }
-            } p8_print("[SEL] MENU", 6, 70, 6, 1); }
+                p8_print("[SEL] MENU", 6, 70, 6, 1);
+            }
 
             if (p8_pending_cart[0] != '\0') {
                 p8_cdata_flush();

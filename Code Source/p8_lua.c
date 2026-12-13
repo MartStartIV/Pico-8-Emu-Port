@@ -8,9 +8,9 @@
 #include <time.h>
 #include <unistd.h>
 #include <sys/stat.h>
-#include "lua52/lua.h"
-#include "lua52/lauxlib.h"
-#include "lua52/lualib.h"
+#include "lua54/lua.h"
+#include "lua54/lauxlib.h"
+#include "lua54/lualib.h"
 #include "p8_hw.h"
 #include "p8_gfx.h"
 #include "p8_audio.h"
