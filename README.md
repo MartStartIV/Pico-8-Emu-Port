@@ -8,7 +8,7 @@
 
   <!-- Badges / Insignias -->
   <p>
-    <code>🟢 Version 1.01</code> &nbsp;•&nbsp;
+    <code>🟢 Version 1.31</code> &nbsp;•&nbsp;
     <a href="https://github.com/MartStartIV/Applications-for-PICO-8" target="_blank"><code>🎮 PICO-8 APPS</code></a> &nbsp;•&nbsp;
     <a href="https://github.com/tzubertowski/TreeFrogUI" target="_blank"><code>🐸 TreeFrogUI</code></a> &nbsp;•&nbsp;
     <a href="https://github.com/MartStartIV/Pico-8-Emu-Port/blob/main/LICENSE" target="_blank"><code>⚖️ License GPL-3.0</code></a>
