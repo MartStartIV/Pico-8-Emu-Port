@@ -78,7 +78,7 @@
   <li><strong>R36HD</strong></li>
   <li><strong>R36SX</strong> (and compatible hardware clones)</li>
   <li><strong>SF3000</strong></li>
-  <li>Other handheld devices utilizing <strong>SwitchFrogUI</strong>, <strong>H.OS</strong>, or <strong>TreeFrogUI</strong> port architectures.</li>
+  <li>Other handheld devices utilizing <strong>SwitchFrogUI</strong>,<strong>TreeFrogUI</strong> or <strong>X7GameCFW</strong> port architectures.</li>
 </ul>
 <h2 id="-dual-support-ecosystem">🔗 Dual-Support Ecosystem</h2>
 <p>
